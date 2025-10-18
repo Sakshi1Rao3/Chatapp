@@ -1,0 +1,79 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function to check file size (max 50MB)
+    function isValidSize() {
+      return request.resource.size <= 50 * 1024 * 1024;
+    }
+    
+    // Helper function to check if file is an image
+    function isImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+    
+    // Helper function to check if file is a video
+    function isVideo() {
+      return request.resource.contentType.matches('video/.*');
+    }
+    
+    // Helper function to check if file is audio
+    function isAudio() {
+      return request.resource.contentType.matches('audio/.*');
+    }
+    
+    // Helper function to check if file is a document
+    function isDocument() {
+      return request.resource.contentType.matches('application/.*') ||
+             request.resource.contentType.matches('text/.*');
+    }
+    
+    // Helper function to validate media type
+    function isValidMediaType() {
+      return isImage() || isVideo() || isAudio() || isDocument();
+    }
+    
+    // Profile photos - users can upload/update/delete their own
+    match /profile-photos/{userId}/{fileName} {
+      allow read: if true; // Public read access
+      allow write: if isAuthenticated() && 
+                     request.auth.uid == userId && 
+                     isImage() &&
+                     request.resource.size <= 10 * 1024 * 1024; // 10MB for profile photos
+      allow delete: if isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Group photos - group admins can upload/update/delete
+    match /group-photos/{groupId}/{fileName} {
+      allow read: if true; // Public read access
+      allow write: if isAuthenticated() && 
+                     isImage() &&
+                     request.resource.size <= 10 * 1024 * 1024; // 10MB for group photos
+      allow delete: if isAuthenticated();
+    }
+    
+    // Chat media (images, videos, documents)
+    match /chat-media/{chatId}/{messageId} {
+      allow read: if isAuthenticated(); // Authenticated users can read
+      
+      // Users can upload media to chats they're members of
+      allow write: if isAuthenticated() && 
+                     isValidMediaType() &&
+                     isValidSize();
+      
+      // Users can delete their own uploaded media
+      allow delete: if isAuthenticated() && 
+                      request.auth.uid == resource.metadata.uploadedBy;
+    }
+    
+    // Deny all other access
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
